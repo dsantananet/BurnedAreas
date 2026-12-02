@@ -1,0 +1,162 @@
+{
+  "source": "COPERNICUS/S2_SR_HARMONIZED",
+  "boundary": "Continente: USDOS/LSIB_SIMPLE/2017; ilhas: USDOS/LSIB/2017 detalhado, recortado por região oceânica",
+  "generated_at": "2026-12-02T03:25:50.618200+00:00",
+  "requested_end_exclusive": "2026-12-02",
+  "scale_m": 250,
+  "crs": "EPSG:3035",
+  "regions": [
+    {
+      "id": "continente",
+      "period_start": "2026-11-02",
+      "period_end_exclusive": "2026-12-02",
+      "scenes": {
+        "count": 423,
+        "first": 1793619582499,
+        "last": 1796124076212
+      },
+      "status": "processed",
+      "indices": {
+        "ndvi": {
+          "statistics": {
+            "ndvi_mean": 0.5098067581660778,
+            "ndvi_p10": 0.28918952800870784,
+            "ndvi_p50": 0.5077958241215298,
+            "ndvi_p90": 0.7577196078885925
+          },
+          "valid_area_ha": 8796103.333333334,
+          "valid_fraction": 0.990544776197036,
+          "map": "ndvi-continente.png",
+          "change": {
+            "delta_count": 1410050,
+            "delta_mean": 0.052257901689877886
+          },
+          "unit": "índice adimensional"
+        },
+        "ndmi": {
+          "statistics": {
+            "ndmi_mean": 0.03419143704716252,
+            "ndmi_p10": -0.16792692296994327,
+            "ndmi_p50": 0.01170687733970064,
+            "ndmi_p90": 0.28514145410563924
+          },
+          "valid_area_ha": 8796451.37254902,
+          "valid_fraction": 0.9905839695095682,
+          "map": "ndmi-continente.png",
+          "change": {
+            "delta_count": 1410107,
+            "delta_mean": 0.07419329695231942
+          },
+          "unit": "índice adimensional"
+        }
+      },
+      "previous_scenes": {
+        "count": 424,
+        "first": 1791027581448,
+        "last": 1793532073311
+      }
+    },
+    {
+      "id": "madeira",
+      "period_start": "2026-11-02",
+      "period_end_exclusive": "2026-12-02",
+      "scenes": {
+        "count": 45,
+        "first": 1793620354743,
+        "last": 1796039563186
+      },
+      "status": "processed",
+      "indices": {
+        "ndvi": {
+          "statistics": {
+            "ndvi_mean": 0.6091733452598099,
+            "ndvi_p10": 0.324169588862114,
+            "ndvi_p50": 0.6444979010914453,
+            "ndvi_p90": 0.8319107060701846
+          },
+          "valid_area_ha": 65778.55392156859,
+          "valid_fraction": 0.8144391091246705,
+          "map": "ndvi-madeira.png",
+          "change": {
+            "delta_count": 9135,
+            "delta_mean": -0.0042850926724777305
+          },
+          "unit": "índice adimensional"
+        },
+        "ndmi": {
+          "statistics": {
+            "ndmi_mean": 0.22564459370932272,
+            "ndmi_p10": 0.012261436889273176,
+            "ndmi_p50": 0.2304886396839338,
+            "ndmi_p90": 0.43390214779181324
+          },
+          "valid_area_ha": 65778.55392156859,
+          "valid_fraction": 0.8144391091246705,
+          "map": "ndmi-madeira.png",
+          "change": {
+            "delta_count": 9135,
+            "delta_mean": 0.026617980980203716
+          },
+          "unit": "índice adimensional"
+        }
+      },
+      "previous_scenes": {
+        "count": 45,
+        "first": 1791028361961,
+        "last": 1793447560652
+      }
+    },
+    {
+      "id": "acores",
+      "period_start": "2026-11-02",
+      "period_end_exclusive": "2026-12-02",
+      "scenes": {
+        "count": 140,
+        "first": 1793622670310,
+        "last": 1796130067390
+      },
+      "status": "processed",
+      "indices": {
+        "ndvi": {
+          "statistics": {
+            "ndvi_mean": 0.7499430314624222,
+            "ndvi_p10": 0.574082367961778,
+            "ndvi_p50": 0.7773489334355623,
+            "ndvi_p90": 0.8867380470549584
+          },
+          "valid_area_ha": 205327.74509803925,
+          "valid_fraction": 0.8579414640970466,
+          "map": "ndvi-acores.png",
+          "change": {
+            "delta_count": 26533,
+            "delta_mean": 0.06010166827398044
+          },
+          "unit": "índice adimensional"
+        },
+        "ndmi": {
+          "statistics": {
+            "ndmi_mean": 0.3399354904182583,
+            "ndmi_p10": 0.19144602286370055,
+            "ndmi_p50": 0.3398554072441882,
+            "ndmi_p90": 0.48837729376525246
+          },
+          "valid_area_ha": 205327.74509803925,
+          "valid_fraction": 0.8579414640970469,
+          "map": "ndmi-acores.png",
+          "change": {
+            "delta_count": 26533,
+            "delta_mean": 0.04740652095711994
+          },
+          "unit": "índice adimensional"
+        }
+      },
+      "previous_scenes": {
+        "count": 141,
+        "first": 1791030675504,
+        "last": 1793538064480
+      }
+    }
+  ],
+  "status": "processed",
+  "interpretation": "NDVI descreve verdura relativa; NDMI é um índice espectral de humidade, não humidade medida do combustível. Médias sobre píxeis válidos em grelha de 250 m; sem inferir áreas sem observação. Janelas de 30 dias; a diferença para a janela anterior não é anomalia sazonal."
+}
