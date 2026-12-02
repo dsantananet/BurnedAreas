@@ -9,7 +9,7 @@ on:
         default: ''
       max_events:
         description: Maximum waiting perimeters per batch (8 batches)
-        default: '120'
+        default: '15'
 permissions:
   contents: write
 concurrency:
@@ -17,6 +17,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
+    outputs:
+      has_pending: ${{ steps.plan.outputs.has_pending }}
+      shards: ${{ steps.plan.outputs.shards }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -25,7 +28,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r forest/requirements.txt
-      - run: python -m unittest discover -s tests -p test_forest.py -v
+      - run: |
+          python -m unittest discover -s tests -p test_forest.py -v
+          python -m unittest discover -s tests -p test_products.py -v
       - name: Restore durable product ledger
         run: |
           if git ls-remote --exit-code origin refs/heads/forest-products >/dev/null 2>&1; then
@@ -38,19 +43,34 @@ jobs:
         env:
           GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
           AS_OF: ${{ inputs.as_of }}
-        run: python -u forest/pipeline.py --mode prepare --as-of "${AS_OF:-$(date -u +%F)}"
+        run: python -u forest/pipeline.py --mode prepare --shards 8 --as-of "${AS_OF:-$(date -u +%F)}"
+      - name: Schedule only batches with actual work
+        id: plan
+        if: always()
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path('forest-products/forest-status.json').read_text())
+          shards = report.get('scheduled_shards', [])
+          assert all(type(s) is int and 0 <= s < 8 for s in shards)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('has_pending=' + str(bool(shards)).lower() + '\n')
+              f.write('shards=' + json.dumps(shards or [0]) + '\n')
+          PYTHON
       - name: Preserve base products without artifact storage
         if: always()
         run: bash forest/publish_products.sh forest-base forest-products
   severity:
+    if: needs.prepare.outputs.has_pending == 'true'
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 55
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 2
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,7 +91,7 @@ jobs:
         env:
           GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
           AS_OF: ${{ inputs.as_of }}
-          MAX_EVENTS: ${{ inputs.max_events || '120' }}
+          MAX_EVENTS: ${{ inputs.max_events || '15' }}
           SHARD: ${{ matrix.shard }}
         run: python -u forest/pipeline.py --mode severity --shard "$SHARD" --shards 8 --max-events "$MAX_EVENTS" --as-of "${AS_OF:-$(date -u +%F)}"
       - name: Preserve assigned batch without artifact storage
@@ -94,7 +114,8 @@ jobs:
           mkdir -p batches/forest-base
           git fetch origin forest-base
           git archive FETCH_HEAD | tar -x -C batches/forest-base
-          for shard in 0 1 2 3 4 5 6 7; do
+          shards=$(python -c "import json; s=json.load(open('batches/forest-base/forest-status.json')).get('scheduled_shards', []); assert all(type(i) is int and 0<=i<8 for i in s); print(' '.join(map(str,s)))")
+          for shard in $shards; do
             if git fetch origin "forest-batch-$shard"; then
               mkdir -p "batches/forest-shard-$shard"
               git archive FETCH_HEAD | tar -x -C "batches/forest-shard-$shard"
@@ -110,3 +131,21 @@ jobs:
           status=json.load(open('forest-products/forest-status.json'))
           assert status['status'] == 'processed', status['status']
           PY
+      - name: Explain downloads and empty results
+        if: always()
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          p = Path('forest-products/services.json')
+          if not p.exists():
+              raise SystemExit('Product report unavailable; inspect the actual processing error.')
+          report = json.loads(p.read_text())
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write('## PerÃ­metros e severidade\n\n' + report['message'] + '\n\n')
+              for name in ('perimeters', 'severity'):
+                  item = report[name]
+                  url = 'https://raw.githubusercontent.com/' + os.environ['GITHUB_REPOSITORY'] + '/forest-products/' + item['file']
+                  f.write(f"- [{name}: {item['count']} feiÃ§Ãµes]({url})\n")
+              f.write('\nPerÃ­metros espectrais nÃ£o oficiais; severidade exploratÃ³ria. Falta de imagens nÃ£o Ã© ausÃªncia de Ã¡reas ardidas.\n')
+          PYTHON

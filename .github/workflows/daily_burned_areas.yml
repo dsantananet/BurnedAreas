@@ -1,4 +1,4 @@
-name: Deteção Diária e Exportação via Rclone
+name: Perímetros e severidade diários via GEE
 
 on:
   schedule:
@@ -87,6 +87,10 @@ jobs:
               else:
                   f.write(f'⚠️ **Estado inesperado do processamento: {status}.**\n\n')
 
+              f.write('### Produtos\n\n')
+              f.write('- Perímetros: `' + report['geojson'] + '`\n')
+              f.write('- Severidade: `' + report['severity_geojson'] + '`\n')
+              f.write('\n' + report['message'] + '\n\n')
               for key, value in report.items():
                   f.write(f'- {key}: {value}\n')
           PY

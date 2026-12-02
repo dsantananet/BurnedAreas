@@ -9,6 +9,10 @@ import json
 import math
 import os
 from pathlib import Path
+try:
+    from forest.products import export_products, needs_severity, scheduled_shards
+except ImportError:  # Direct execution: python forest/pipeline.py
+    from products import export_products, needs_severity, scheduled_shards
 
 SOURCE = 'COPERNICUS/S2_SR_HARMONIZED'
 VERSION = 'forest-v1-scl-20m-20261025'
@@ -203,7 +207,7 @@ def discover_events(ee, as_of, existing):
             added += 1
         existing[key]['active'] = True
     latest = col.aggregate_max('system:time_start').getInfo()
-    return existing, {'status': 'processed', 'year': as_of.year, 'source_image_count': count, 'source_polygons': len(features), 'new_events': added,
+    return existing, {'status': 'processed' if features else 'no_polygons', 'year': as_of.year, 'source_image_count': count, 'source_polygons': len(features), 'new_events': added,
                       'latest_source_month': datetime.fromtimestamp(latest/1000, timezone.utc).date().isoformat() if latest else None,
                       'note': 'Produto mensal com atraso; polígonos supersedidos são preservados mas excluídos da fila ativa.'}
 
@@ -289,10 +293,7 @@ def run(args):
     for event in queue:
         if event.get('active') is False or int(event['id'][:8],16)%args.shards!=args.shard:
             continue
-        burn = date.fromisoformat(event['feature']['properties']['burn_date'])
-        final_age = 46 if event.get('status')=='processed' else 90
-        finalized = event.get('status') in ('processed','partial') and event.get('method')==VERSION and as_of>=burn+timedelta(days=final_age)
-        if finalized or processed>=args.max_events or args.mode=='prepare':
+        if not needs_severity(event, as_of, VERSION) or processed>=args.max_events or args.mode=='prepare':
             continue
         event['last_attempt'] = datetime.now(timezone.utc).isoformat()
         try:
@@ -304,10 +305,13 @@ def run(args):
         print('Severity '+event['id']+': '+event['status'], flush=True)
         save_json(output/'events.json', events)
     save_json(output/'events.json', events)
+    services = export_products(events, output, discovery)
     report = {'generated_at': datetime.now(timezone.utc).isoformat(), 'as_of': as_of.isoformat(), 'method': VERSION,
               'national': national_report, 'discovery': discovery, 'events_count': len(events),
               'events_attempted': processed, 'queue_remaining': sum(e.get('status')!='processed' for e in events.values()),
               'errors': errors, 'status': 'partial_failure' if errors else 'processed', 'shard': args.shard, 'shards': args.shards,
+              'scheduled_shards': scheduled_shards(events, as_of, VERSION, args.shards),
+              'services': services,
               'severity_note': 'dNBR pré menos pós; classes exploratórias, não validadas no terreno. Alteração espectral não é intensidade de fogo.',
               'sources': ['https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED',
                           'https://burnseverity.cr.usgs.gov/glossary']}

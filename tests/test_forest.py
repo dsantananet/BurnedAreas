@@ -10,6 +10,14 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
+def ledger(rows):
+    for key, value in rows.items():
+        value.update(id=key, source='MODIS/061/MCD64A1', feature={
+            'geometry': {'type': 'Polygon', 'coordinates': [[[0,0],[1,0],[1,1],[0,0]]]},
+            'properties': {'burn_date': '2026-01-01'}})
+    return json.dumps(rows)
+
+
 class ForestTests(unittest.TestCase):
     def test_threshold_boundaries_have_no_gaps(self):
         self.assertEqual([m.severity_class(v) for v in [-1, -.1, .099, .1, .27, .44, .66, 1.5]], [0, 1, 1, 2, 3, 4, 5, 5])
@@ -39,9 +47,9 @@ class ForestTests(unittest.TestCase):
             root=Path(folder);base=root/'in/forest-base';batch=root/'in/forest-shard-0'
             base.mkdir(parents=True);batch.mkdir()
             (base/'forest-status.json').write_text(json.dumps({'status':'processed','errors':[]}))
-            (base/'events.json').write_text(json.dumps({'a':{'status':'queued'},'b':{'status':'processed','last_attempt':'2026-01-02'}}))
+            (base/'events.json').write_text(ledger({'a':{'status':'queued'},'b':{'status':'processed','last_attempt':'2026-01-02'}}))
             (batch/'forest-status.json').write_text(json.dumps({'status':'processed','errors':[]}))
-            (batch/'events.json').write_text(json.dumps({'a':{'status':'processed','last_attempt':'2026-01-03'},'b':{'status':'queued','last_attempt':'2026-01-01'}}))
+            (batch/'events.json').write_text(ledger({'a':{'status':'processed','last_attempt':'2026-01-03'},'b':{'status':'queued','last_attempt':'2026-01-01'}}))
             merge_module.merge(root/'in',root/'out')
             result=json.loads((root/'out/events.json').read_text())
             status=json.loads((root/'out/forest-status.json').read_text())
@@ -58,9 +66,9 @@ class ForestTests(unittest.TestCase):
             root=Path(folder);base=root/'in/forest-base';batch=root/'in/forest-shard-0'
             base.mkdir(parents=True);batch.mkdir()
             (base/'forest-status.json').write_text(json.dumps({'source_run_id':'current','status':'processed','errors':[]}))
-            (base/'events.json').write_text(json.dumps({'a':{'status':'queued'}}))
+            (base/'events.json').write_text(ledger({'a':{'status':'queued'}}))
             (batch/'forest-status.json').write_text(json.dumps({'source_run_id':'old','status':'processed','errors':[]}))
-            (batch/'events.json').write_text(json.dumps({'a':{'status':'processed','last_attempt':'2026-01-03'}}))
+            (batch/'events.json').write_text(ledger({'a':{'status':'processed','last_attempt':'2026-01-03'}}))
             (batch/'old.png').write_bytes(b'old')
             mm.merge(root/'in',root/'out','current')
             result=json.loads((root/'out/events.json').read_text())
