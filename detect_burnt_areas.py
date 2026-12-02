@@ -1,7 +1,9 @@
 import os
 import json
+import hashlib
 from datetime import datetime, timedelta, timezone
 import ee
+from forest.pipeline import CLASSES
 
 # ---------------------------------------------------------------------------
 # AUTENTICAÇÃO NO GOOGLE EARTH ENGINE
@@ -79,7 +81,24 @@ else:
         maxPixels=1e9
     )
 
-    geojson_data = burned_vectors.getInfo()
+    # One vectorisation graph supplies both products. Statistics remain in GEE;
+    # no Sentinel rasters or scientific arrays are downloaded onto the NAS.
+    statistics = dnbr.reduceRegions(
+        collection=burned_vectors,
+        reducer=ee.Reducer.mean().combine(ee.Reducer.minMax(), sharedInputs=True),
+        scale=20, crs='EPSG:4326', tileScale=4, maxPixelsPerRegion=1e9)
+    area = ee.Image.pixelArea().divide(10000)
+    layers = area.rename('area_ha').addBands(area.updateMask(dnbr.mask()).rename('valid_ha'))
+    for index, (_, lo, hi, _) in enumerate(CLASSES):
+        mask = dnbr.mask()
+        if lo is not None:
+            mask = mask.And(dnbr.gte(lo))
+        if hi is not None:
+            mask = mask.And(dnbr.lt(hi))
+        layers = layers.addBands(area.updateMask(mask).rename(f'class_{index}_ha'))
+    geojson_data = layers.reduceRegions(
+        collection=statistics, reducer=ee.Reducer.sum(), scale=20,
+        crs='EPSG:4326', tileScale=4, maxPixelsPerRegion=1e9).getInfo()
     if len(geojson_data.get('features', [])) == 0:
         status = 'no_polygons'
         print("Processamento concluído: não foram detetados polígonos de área ardida.")
@@ -95,8 +114,34 @@ os.makedirs(output_dir, exist_ok=True)
 filename = f"Perimetros_Ardidos_{today.strftime('%Y_%m_%d')}.geojson"
 file_path = os.path.join(output_dir, filename)
 
+severity_features = []
+for feature in geojson_data['features']:
+    raw = feature.get('properties', {})
+    identity = {'geometry': feature['geometry'], 'post_start': pos_start.strftime('%Y-%m-%d'),
+                'post_end_exclusive': today.strftime('%Y-%m-%d')}
+    event_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
+    base = {'event_id': event_id, 'burned': raw.get('burned'),
+            'source': 'COPERNICUS/S2_SR_HARMONIZED', 'candidate_perimeter': True,
+            'pre_start': pre_start.strftime('%Y-%m-%d'),
+            'pre_end_exclusive': pos_start.strftime('%Y-%m-%d'),
+            'post_start': pos_start.strftime('%Y-%m-%d'),
+            'post_end_exclusive': today.strftime('%Y-%m-%d')}
+    valid, total = raw.get('valid_ha') or 0, raw.get('area_ha') or 0
+    severity_features.append({'type': 'Feature', 'id': event_id, 'geometry': feature['geometry'],
+        'properties': {**base, 'status': 'processed' if valid > 0 else 'awaiting_clear_pixels',
+            'dnbr_mean': raw.get('mean'), 'dnbr_min': raw.get('min'), 'dnbr_max': raw.get('max'),
+            'area_ha': total, 'valid_ha': valid, 'valid_fraction': valid / total if total else None,
+            'classes': [{'name': label, 'min_inclusive': lo, 'max_exclusive': hi,
+                         'area_ha': raw.get(f'class_{i}_ha') or 0, 'color': color}
+                        for i, (label, lo, hi, color) in enumerate(CLASSES)]}})
+    feature['id'], feature['properties'] = event_id, base
+
+severity_filename = f"Severidade_Ardidos_{today.strftime('%Y_%m_%d')}.geojson"
+with open(os.path.join(output_dir, severity_filename), 'w', encoding='utf-8') as f:
+    json.dump({'type': 'FeatureCollection', 'features': severity_features}, f, ensure_ascii=False, allow_nan=False)
+
 with open(file_path, 'w', encoding='utf-8') as f:
-    json.dump(geojson_data, f)
+    json.dump(geojson_data, f, allow_nan=False)
 
 report = {
     'generated_at': today.isoformat(),
@@ -111,6 +156,15 @@ report = {
     'threshold_dnbr': 0.27,
     'scale_m': 20,
     'geojson': filename,
+    'severity_geojson': severity_filename,
+    'severity_feature_count': len(severity_features),
+    'message': ('Não foram detetados perímetros nas observações disponíveis.' if status == 'no_polygons'
+                else 'Imagens insuficientes; não é possível confirmar presença ou ausência de áreas ardidas.'
+                if status in ('no_post_images', 'no_pre_images') else
+                f"{len(severity_features)} perímetros com análise de severidade espectral."),
+    'severity_method': 'dNBR pré menos pós; classes exploratórias, sem validação de campo.',
+    'severity_scope': 'Apenas os candidatos selecionados por dNBR > 0.27; não representa toda a área de um incêndio.',
+    'coverage_assessed': False,
 }
 with open(os.path.join(output_dir, 'run_status.json'), 'w', encoding='utf-8') as f:
     json.dump(report, f, ensure_ascii=False, indent=2)

@@ -32,7 +32,7 @@ As janelas são contíguas e não se sobrepõem, incluindo no fallback.
 
 `outputs/Perimetros_Ardidos_YYYY_MM_DD.geojson` contém as feições.
 `outputs/run_status.json` regista janelas, contagens e estado:
-`no_post_images`, `no_pre_images` ou `processed`.
+`no_post_images`, `no_pre_images`, `no_polygons` ou `processed`.
 Contagem de imagens não prova cobertura sem nuvens de todo o território.
 Um ficheiro vazio por falta de imagens não significa ausência de incêndios.
 As feições são candidatas espectrais, não perímetros oficiais validados.
@@ -62,3 +62,28 @@ Guardar código, documentação e resultados verificados em diretório próprio
 de investigação, sem substituir serviços IGNISPYRO existentes.
 Documentar execução, commit, estado dos dados e hashes após a transferência.
 A cópia no NAS não configura automaticamente uma tarefa agendada nesse servidor.
+
+## Perímetros e severidade — atualização de 2 de dezembro de 2026
+
+A deteção diária produz dois GeoJSON ligados por `event_id`: perímetros candidatos e
+severidade espectral por perímetro. Reutiliza os mesmos compostos pré/pós e o dNBR;
+não volta a descarregar imagens. A severidade inclui dNBR médio/mínimo/máximo,
+área observada e áreas das seis classes exploratórias já usadas no módulo Forest.
+A seleção inicial dNBR > 0.27 mantém-se: estes resultados descrevem apenas esses
+candidatos, não todo o perímetro de um incêndio nem severidade validada em campo.
+
+Uma consulta válida sem polígonos termina normalmente, conserva os dois GeoJSON
+vazios e escreve uma mensagem explícita no relatório e no resumo GitHub. Falta de
+imagens mantém estado distinto e nunca é interpretada como ausência de incêndios.
+Erros de autenticação ou processamento continuam a falhar visivelmente.
+
+O serviço Forest publica `perimeters.geojson`, `severity.geojson` e `services.json`
+na branch `forest-products`. São derivados do inventário existente, sem repetir
+cálculos GEE: incluem os perímetros ativos, as análises completas/parciais e a
+proveniência temporal. Resultados pendentes não recebem severidade fictícia.
+Só abre lotes que tenham trabalho; fila vazia não lança oito máquinas nem produz
+erros por lotes inexistentes. Até dois lotes em paralelo, 15 perímetros por lote
+por omissão; a fila persistente mantém os restantes para a execução seguinte.
+
+Os produtos MODIS mensais continuam separados dos candidatos Sentinel-2 diários.
+A data da execução não altera o último mês realmente disponível na fonte.
