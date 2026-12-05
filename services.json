@@ -1,0 +1,23 @@
+{
+  "status": "available",
+  "message": "717 perímetros; 717 análises de severidade disponíveis.",
+  "perimeters": {
+    "file": "perimeters.geojson",
+    "count": 717
+  },
+  "severity": {
+    "file": "severity.geojson",
+    "count": 717,
+    "pending": 0
+  },
+  "source": {
+    "status": "processed",
+    "year": 2026,
+    "source_image_count": 9,
+    "source_polygons": 717,
+    "new_events": 0,
+    "latest_source_month": "2026-09-01",
+    "note": "Produto mensal com atraso; polígonos supersedidos são preservados mas excluídos da fila ativa."
+  },
+  "interpretation": "Perímetros espectrais, não oficiais; severidade dNBR exploratória, sem validação de campo."
+}
