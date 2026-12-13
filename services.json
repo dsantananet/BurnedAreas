@@ -1,0 +1,15 @@
+{
+  "status": "available",
+  "message": "718 perímetros; 718 análises de severidade disponíveis.",
+  "perimeters": {
+    "file": "perimeters.geojson",
+    "count": 718
+  },
+  "severity": {
+    "file": "severity.geojson",
+    "count": 718,
+    "pending": 0
+  },
+  "source": {},
+  "interpretation": "Perímetros espectrais, não oficiais; severidade dNBR exploratória, sem validação de campo."
+}
