@@ -24,7 +24,7 @@ jobs:
                              'ACCESS_TOKEN_SCOPE_INSUFFICIENT','USER_PROJECT_DENIED',
                              'BILLING_DISABLED','CONSUMER_INVALID','RESOURCE_EXHAUSTED',
                              'PROJECT_NOT_REGISTERED','PROJECT_NOT_FOUND','SECURITY_POLICY_VIOLATED'}
-          perms = ['earthengine.computations.create','serviceusage.services.use']
+          perms = ['earthengine.computations.create','serviceusage.services.use','earthengine.thumbnails.create']
           safe = {}
           def call(label, method, url, **kw):
               try:
@@ -53,11 +53,23 @@ jobs:
                   if safe.get('iam_status') == 200:
                       safe['compute_permission'] = perms[0] in p.get('permissions',[])
                       safe['project_consumer'] = perms[1] in p.get('permissions',[])
+                      safe['thumbnail_create_permission'] = perms[2] in p.get('permissions',[])
                   s = call('api','GET','https://serviceusage.googleapis.com/v1/projects/'+project+'/services/earthengine.googleapis.com')
                   if safe.get('api_status') == 200:
                       safe['api_enabled'] = s.get('state') == 'ENABLED'
                   d = call('compute','POST','https://earthengine.googleapis.com/v1/projects/'+project+'/value:compute', json={'expression': {'result':'0','values': {'0': {'constantValue': 1}}}})
                   safe['compute_returned_one'] = d.get('result') == 1
+                  pixel_expression = {'result': '0', 'values': {'0': {'functionInvocationValue': {'functionName': 'Image.constant', 'arguments': {'value': {'constantValue': 1}}}}}}
+                  grid = {'dimensions': {'width': 8, 'height': 8}, 'crsCode': 'EPSG:4326',
+                          'affineTransform': {'scaleX': 0.00025, 'scaleY': -0.00025, 'translateX': -8, 'translateY': 40}}
+                  for label, file_format, signatures in [('npy', 'NPY', (b'\x93NUMPY',)), ('raster', 'GEO_TIFF', (b'II*\x00', b'MM\x00*'))]:
+                      try:
+                          result = session.post('https://earthengine.googleapis.com/v1/projects/'+project+'/image:computePixels',
+                                                json={'expression': pixel_expression, 'grid': grid, 'fileFormat': file_format}, timeout=15)
+                          safe[label+'_status'] = result.status_code
+                          safe[label+'_format_valid'] = result.ok and result.content.startswith(signatures)
+                      except Exception:
+                          safe[label+'_status'] = 'request_failed'
           except Exception:
               safe['credential_initialization_failed'] = True
           print(json.dumps(safe, sort_keys=True))
