@@ -5,6 +5,7 @@ on:
       - diagnostico/arganil-raster-20261216
     paths:
       - '.github/workflows/arganil-raster-qa.yml'
+      - 'detect_burnt_areas.py'
 permissions:
   contents: read
 concurrency:
