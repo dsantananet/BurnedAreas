@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/arganil-raster-qa.yml'
       - 'detect_burnt_areas.py'
+      - 'scripts/arganil_archive_check.sh'
 permissions:
   contents: read
 concurrency:

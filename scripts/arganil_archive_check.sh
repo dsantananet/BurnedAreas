@@ -52,18 +52,18 @@ PY
 version=1.75.1
 base="rclone-v${version}-linux-amd64"
 url="https://downloads.rclone.org/v$version"
+echo 'Checking pinned Rclone distribution'
 curl -fsSLo "$tmp/$base.zip" "$url/$base.zip"
-curl -fsSLo "$tmp/SHA256SUMS" "$url/SHA256SUMS"
 (
  cd "$tmp"
- awk -v tgt="$base.zip" '$2 == tgt || $2 == ("*" tgt) {print}' SHA256SUMS > one.sum
- test -s one.sum
- sha256sum -c one.sum >/dev/null
+ printf '%s  %s\n' '982b5aa772841168f8e380f139e9e787b2a105403e32b94da8676a0e1c0a13ab' "$base.zip" | sha256sum -c -
  unzip -q "$base.zip"
 )
+echo 'Checking private Drive access'
 r="$tmp/$base/rclone"
 dest="raster:$(cat "$RASTER_TARGET_DESCRIPTOR")"
 "$r" --config "$RASTER_RCLONE_CONFIG" lsf raster: --max-depth 1 >/dev/null
+echo "Private destination available"
 # Immutable attempt folders isolate rerun partial writes from previous checkpointed data.
 dest="$dest/run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT"
 "$r" --config "$RASTER_RCLONE_CONFIG" copy raster_stage "$dest" --immutable --exclude '/batch.json' --transfers 2 --retries 2
