@@ -1,0 +1,64 @@
+name: Earth Engine access probe
+on:
+  push:
+    branches: [diagnostico/ee-access-20261216]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install existing client dependencies
+        run: python3 -m pip --disable-pip-version-check install --quiet google-auth==2.40.3 requests==2.32.5
+      - name: Check authentication and anonymous result flags
+        env:
+          GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from google.oauth2.service_account import Credentials
+          from google.auth.transport.requests import AuthorizedSession
+          project = 'cobalt-upgrade-274113'
+          allowed_reasons = {'SERVICE_DISABLED','API_DISABLED','IAM_PERMISSION_DENIED',
+                             'ACCESS_TOKEN_SCOPE_INSUFFICIENT','USER_PROJECT_DENIED',
+                             'BILLING_DISABLED','CONSUMER_INVALID','RESOURCE_EXHAUSTED',
+                             'PROJECT_NOT_REGISTERED','PROJECT_NOT_FOUND','SECURITY_POLICY_VIOLATED'}
+          perms = ['earthengine.computations.create','serviceusage.services.use']
+          safe = {}
+          def call(label, method, url, **kw):
+              try:
+                  r = session.request(method, url, timeout=15, **kw)
+                  safe[label+'_status'] = r.status_code
+                  d = r.json()
+                  if r.ok:
+                      return d
+                  details = d.get('error',{}).get('details',[])
+                  matches = [z.get('reason') for z in details if z.get('reason') in allowed_reasons]
+                  safe[label+'_reason'] = matches[0] if matches else 'UNCLASSIFIED'
+                  return {}
+              except Exception:
+                  safe[label+'_status'] = 'request_failed'
+                  return {}
+          try:
+              k = json.loads(os.environ['GEE_SERVICE_ACCOUNT_KEY'])
+              identity_hash = hashlib.sha256(k['client_email'].lower().encode()).hexdigest()
+              safe['expected_service_identity'] = identity_hash == 'a80402406896415735611ec55e5d229ac6ebbe9be6e74e8d61053c0443cda0ca'
+              safe['key_project_matches'] = k.get('project_id') == project
+              if not safe['key_project_matches']:
+                  print(json.dumps(safe)); raise SystemExit(2)
+              c = Credentials.from_service_account_info(k, scopes=['https://www.googleapis.com/auth/cloud-platform','https://www.googleapis.com/auth/earthengine'])
+              with AuthorizedSession(c) as session:
+                  p = call('iam','POST','https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions', json={'permissions':perms})
+                  if safe.get('iam_status') == 200:
+                      safe['compute_permission'] = perms[0] in p.get('permissions',[])
+                      safe['project_consumer'] = perms[1] in p.get('permissions',[])
+                  s = call('api','GET','https://serviceusage.googleapis.com/v1/projects/'+project+'/services/earthengine.googleapis.com')
+                  if safe.get('api_status') == 200:
+                      safe['api_enabled'] = s.get('state') == 'ENABLED'
+                  d = call('compute','POST','https://earthengine.googleapis.com/v1/projects/'+project+'/value:compute', json={'expression': {'result':'0','values': {'0': {'constantValue': 1}}}})
+                  safe['compute_returned_one'] = d.get('result') == 1
+          except Exception:
+              safe['credential_initialization_failed'] = True
+          print(json.dumps(safe, sort_keys=True))
+          PY
