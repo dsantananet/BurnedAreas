@@ -2,14 +2,14 @@ name: Historical raster QA
 on:
   push:
     branches:
-      - diagnostico/arganil-raster-20261216
+      - diagnostico/arganil-arquivo-20261216
     paths:
       - '.github/workflows/arganil-raster-qa.yml'
       - 'detect_burnt_areas.py'
 permissions:
   contents: read
 concurrency:
-  group: arganil-raster-qa-20261216
+  group: arganil-private-archive-20261216
   cancel-in-progress: false
 jobs:
   verify:
@@ -53,3 +53,35 @@ jobs:
           assert not Path('outputs').exists()
           print(json.dumps({k:m[k] for k in ('status','pixels','candidate_polygon_count','pre_image_count','post_image_count')},sort_keys=True))
           PY
+      - name: Archive validated historical tile in the private Drive
+        env:
+          DRIVE_ROOT: ${{ vars.BURNED_RASTER_DRIVE_FOLDER_ID }}
+          RAW_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+          DRIVE_CLIENT: ${{ secrets.RCLONE_DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_DRIVE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, shutil
+          from pathlib import Path
+          source=Path('raster_pilot/2025_08_25')
+          manifest=json.loads((source/'manifest.json').read_text(encoding='utf-8'))
+          expected={'detections.tif','severity_dnbr.tif','detections.geojson'}
+          assert set(manifest['products'])==expected
+          stage=Path('raster_stage')
+          stage.mkdir()
+          for n in sorted(expected|{'manifest.json'}):
+              shutil.copyfile(source/n, stage/n)
+          receipt={
+              'kind':'historical_sentinel2_validation_tile',
+              'incident':'Arganil 2025',
+              'not_final_perimeter_or_severity':True,
+              'authorizes_storage':True,
+              'state':'one_batch_complete',
+              'source_run_id':'arganil-2025-08-25',
+              'plan_sha256':hashlib.sha256((stage/'manifest.json').read_bytes()).hexdigest(),
+              'batch_index':0,
+          }
+          (stage/'batch.json').write_text(json.dumps(receipt),encoding='utf-8')
+          PY
+          bash scripts/arganil_archive_check.sh
