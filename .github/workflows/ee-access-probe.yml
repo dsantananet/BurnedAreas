@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Install existing client dependencies
-        run: python3 -m pip --disable-pip-version-check install --quiet google-auth==2.40.3 requests==2.32.5
+        run: python3 -m pip --disable-pip-version-check install --quiet google-auth==2.40.3 requests==2.32.5 earthengine-api==1.7.46 numpy Pillow
       - name: Check authentication and anonymous result flags
         env:
           GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
@@ -40,6 +40,63 @@ jobs:
               except Exception:
                   safe[label+'_status'] = 'request_failed'
                   return {}
+          def download_png(image, geometry, path, vis):
+              """Render a bounded preview with computePixels, preserving masked alpha."""
+              import math
+              import os
+              import tempfile
+              import ee
+              import numpy as np
+              from PIL import Image
+          
+              proj = ee.Projection('EPSG:4326')
+              rings = geometry.bounds(1, proj).coordinates().getInfo()
+              xs, ys = zip(*rings[0])
+              west, east = min(xs), max(xs)
+              south, north = min(ys), max(ys)
+              dx, dy = east-west, north-south
+              if (not all(math.isfinite(x) for x in (west, east, south, north))
+                      or not (-180 <= west < east <= 180 and -90 <= south < north <= 90)
+                      or dx > 180):
+                  raise ValueError('Invalid WGS84 preview bounds')
+              longest = max(dx, dy)
+              width = max(1, min(1000, round(1000*dx/longest)))
+              height = max(1, min(1000, round(1000*dy/longest)))
+              image = image.clip(geometry)
+              alpha = image.select(0).mask().gt(0).multiply(255).toUint8().rename('a')
+              preview = image.visualize(**vis).rename('r', 'g', 'b').addBands(alpha).unmask(0, False).toUint8()
+              rgba = ('r', 'g', 'b', 'a')
+              array = ee.data.computePixels({
+                  'expression': preview,
+                  'fileFormat': 'NUMPY_NDARRAY',
+                  'bandIds': list(rgba),
+                  'grid': {
+                      'crsCode': 'EPSG:4326',
+                      'dimensions': {'width': width, 'height': height},
+                      'affineTransform': {'scaleX': dx/width, 'scaleY': -dy/height,
+                                          'shearX': 0, 'shearY': 0,
+                                          'translateX': west, 'translateY': north},
+                  },
+              })
+              if (not isinstance(array, np.ndarray) or array.shape != (height, width)
+                      or array.dtype.names != rgba
+                      or any(array.dtype[k] != np.dtype('uint8') for k in rgba)):
+                  raise ValueError('Invalid Earth Engine preview grid or bands')
+              pixels = np.stack([array[k] for k in rgba], axis=-1)
+              target = Path(path)
+              name = None
+              try:
+                  with tempfile.NamedTemporaryFile(dir=target.parent, suffix='.png', delete=False) as tmp:
+                      name = tmp.name
+                      Image.fromarray(pixels).save(tmp, format='PNG')
+                  with Image.open(name) as check:
+                      if check.format != 'PNG' or check.size != (width, height) or check.mode != 'RGBA':
+                          raise ValueError('Invalid preview PNG')
+                      check.verify()
+                  os.replace(name, target)
+              finally:
+                  if name is not None:
+                      Path(name).unlink(missing_ok=True)
           try:
               k = json.loads(os.environ['GEE_SERVICE_ACCOUNT_KEY'])
               identity_hash = hashlib.sha256(k['client_email'].lower().encode()).hexdigest()
@@ -70,6 +127,25 @@ jobs:
                           safe[label+'_format_valid'] = result.ok and result.content.startswith(signatures)
                       except Exception:
                           safe[label+'_status'] = 'request_failed'
+              try:
+                  import ee, tempfile
+                  from pathlib import Path
+                  from PIL import Image
+                  ee.Initialize(c, project=project)
+                  ee.data.setDeadline(20000)
+                  roi=ee.Geometry.Rectangle([-8.02, 39.99, -8, 40], geodesic=False)
+                  left=ee.Image.pixelLonLat().select('longitude').lt(-8.01)
+                  demo=ee.Image.constant(1).updateMask(left)
+                  with tempfile.TemporaryDirectory() as work:
+                      dst=Path(work)/'preview.png'
+                      download_png(demo, roi, dst, {'min': 0, 'max': 1, 'palette': ['ffffff','000000']})
+                      with Image.open(dst) as output:
+                          safe['png_preview_valid'] = (output.mode=='RGBA' and output.getchannel('A').getextrema()==(0,255) and max(output.size)<=1000)
+              except Exception as exc:
+                  message=str(exc).lower()
+                  labels=('permission','memory','too many pixels','projection','bands','preview grid','timeout','deadline')
+                  safe['png_preview_valid'] = False
+                  safe['png_preview_stage'] = next((v for v in labels if v in message), 'unclassified')
           except Exception:
               safe['credential_initialization_failed'] = True
           print(json.dumps(safe, sort_keys=True))
