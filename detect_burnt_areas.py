@@ -38,8 +38,7 @@ def mask_s2_clouds(image):
     return image.updateMask(mask).divide(10000)
 
 s2_base = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED') \
-    .filterBounds(roi) \
-    .map(mask_s2_clouds)
+    .filterBounds(roi)
 
 s2_pos_col = s2_base.filterDate(yesterday.strftime('%Y-%m-%d'), today.strftime('%Y-%m-%d'))
 pos_count = s2_pos_col.size().getInfo()
@@ -62,8 +61,8 @@ if pos_count == 0 or pre_count == 0:
         "features": []
     }
 else:
-    img_pos = s2_pos_col.median()
-    img_pre = s2_pre_col.median()
+    img_pos = s2_pos_col.map(mask_s2_clouds).median()
+    img_pre = s2_pre_col.map(mask_s2_clouds).median()
 
     nbr_pre = img_pre.normalizedDifference(['B8', 'B12'])
     nbr_pos = img_pos.normalizedDifference(['B8', 'B12'])
