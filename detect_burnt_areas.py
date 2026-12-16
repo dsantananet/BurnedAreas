@@ -25,8 +25,25 @@ print("Autenticação no Google Earth Engine realizada com sucesso.")
 # PROCESSAMENTO DAS ÁREAS ARDIDAS (Sentinel-2 dNBR)
 # ---------------------------------------------------------------------------
 today = datetime.now(timezone.utc)
+historical_config = os.environ.get("BURNED_RASTER_PILOT_AS_OF")
+historical_triplet = None
+if historical_config:
+    if os.environ.get("BURNED_RASTER_PILOT_ONLY") != "1" or not os.environ.get("BURNED_RASTER_PILOT_CONFIG"):
+        raise ValueError("Historical dates are isolated to configured pilot-only runs")
+    # JSON object with explicit clean pre and post periods. Date windows end exclusively.
+    with open(historical_config, encoding="utf-8") as f:
+        historical = json.load(f)
+    if set(historical) != {"pre_start", "pre_end_exclusive", "post_start", "as_of"}:
+        raise ValueError("Expected historical pre_start, pre_end_exclusive, post_start and as_of")
+    historical_triplet = tuple(datetime.strptime(historical[key], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                               for key in ("pre_start", "pre_end_exclusive", "post_start", "as_of"))
+    hpre, hend, hpost, today = historical_triplet
+    if not (timedelta(days=1) <= hend-hpre <= timedelta(days=45) and hend <= hpost and
+            timedelta(days=1) <= today-hpost <= timedelta(days=15)
+            and today.date() <= datetime.now(timezone.utc).date()):
+        raise ValueError("Invalid date order, duration or future as_of date")
 yesterday = today - timedelta(days=1)
-pos_start = yesterday
+pos_start = historical_triplet[2] if historical_triplet else yesterday
 
 roi = ee.Geometry.Rectangle([-9.5, 36.9, -6.1, 42.1])
 
@@ -41,21 +58,51 @@ s2_base = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED') \
     .filterBounds(roi) \
     .map(mask_s2_clouds)
 
-s2_pos_col = s2_base.filterDate(yesterday.strftime('%Y-%m-%d'), today.strftime('%Y-%m-%d'))
+s2_pos_col = s2_base.filterDate(pos_start.strftime('%Y-%m-%d'), today.strftime('%Y-%m-%d'))
 pos_count = s2_pos_col.size().getInfo()
 
-if pos_count == 0:
+if pos_count == 0 and not historical_triplet:
     print("Aviso: Nenhuma imagem Sentinel-2 encontrada para as últimas 24h. Expandindo para os últimos 5 dias...")
     pos_start = today - timedelta(days=5)
     s2_pos_col = s2_base.filterDate(pos_start.strftime('%Y-%m-%d'), today.strftime('%Y-%m-%d'))
     pos_count = s2_pos_col.size().getInfo()
 
-pre_start = pos_start - timedelta(days=10)
-s2_pre_col = s2_base.filterDate(pre_start.strftime('%Y-%m-%d'), pos_start.strftime('%Y-%m-%d'))
+pre_start = historical_triplet[0] if historical_triplet else pos_start - timedelta(days=10)
+pre_end = historical_triplet[1] if historical_triplet else pos_start
+s2_pre_col = s2_base.filterDate(pre_start.strftime('%Y-%m-%d'), pre_end.strftime('%Y-%m-%d'))
 pre_count = s2_pre_col.size().getInfo() if pos_count else 0
 status = 'no_post_images' if pos_count == 0 else 'no_pre_images' if pre_count == 0 else 'processed'
 
+
+# Opt-in pilot; pilot-only mode reuses daily Sentinel inputs without the expensive
+# national vector aggregation and never touches the standard output files.
+pilot_config = os.environ.get("BURNED_RASTER_PILOT_CONFIG")
+pilot_only = os.environ.get("BURNED_RASTER_PILOT_ONLY") == "1"
+if pilot_only and not pilot_config:
+    raise ValueError("BURNED_RASTER_PILOT_ONLY needs BURNED_RASTER_PILOT_CONFIG")
+
+
+def run_raster_pilot(dnbr_image=None):
+    if not pilot_config:
+        return
+    from forest.detection_raster import export_pilot, request_raster
+    with open(pilot_config, encoding="utf-8") as f:
+        grid_bounds = json.load(f)
+    dates = {"pre_start": pre_start.strftime("%Y-%m-%d"),
+             "pre_end_exclusive": pre_end.strftime("%Y-%m-%d"),
+             "post_start": pos_start.strftime("%Y-%m-%d"),
+             "post_end_exclusive": today.strftime("%Y-%m-%d")}
+    counts = {"post_image_count": pos_count, "pre_image_count": pre_count}
+    pilot_dir = os.path.join("raster_pilot", today.strftime("%Y_%m_%d"))
+    manifest = export_pilot(pilot_dir, grid_bounds, dates, counts,
+                            lambda grid: request_raster(ee, dnbr_image, roi, grid), classes=CLASSES)
+    print("Piloto raster: " + manifest["status"] + " -> " + pilot_dir)
+
+
 if pos_count == 0 or pre_count == 0:
+    if pilot_only:
+        run_raster_pilot()
+        raise SystemExit(0)
     print(f"Aviso: Dados insuficientes ({status}). GeoJSON vazio não significa ausência de áreas ardidas.")
     geojson_data = {
         "type": "FeatureCollection",
@@ -69,6 +116,9 @@ else:
     nbr_pos = img_pos.normalizedDifference(['B8', 'B12'])
 
     dnbr = nbr_pre.subtract(nbr_pos)
+    if pilot_only:
+        run_raster_pilot(dnbr)
+        raise SystemExit(0)
     burned_mask = dnbr.gt(0.27)
 
     burned_vectors = burned_mask.selfMask().reduceToVectors(
@@ -170,3 +220,6 @@ with open(os.path.join(output_dir, 'run_status.json'), 'w', encoding='utf-8') as
     json.dump(report, f, ensure_ascii=False, indent=2)
 
 print(f"Sucesso! GeoJSON gerado com êxito em: {file_path}")
+
+if pilot_config:
+    run_raster_pilot(dnbr if pos_count and pre_count else None)

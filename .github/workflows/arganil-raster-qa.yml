@@ -1,0 +1,53 @@
+name: Historical raster QA
+on:
+  push:
+    branches:
+      - diagnostico/arganil-raster-20261216
+    paths:
+      - '.github/workflows/arganil-raster-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: arganil-raster-qa-20261216
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip --disable-pip-version-check install -q -r seasonal/requirements.txt -r requirements-raster-pilot.txt
+      - run: python -m unittest discover -s . -p 'test_detection_raster.py' -v
+      - name: Run bounded historical raster and vector check
+        env:
+          GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
+          BURNED_RASTER_PILOT_ONLY: '1'
+          BURNED_RASTER_PILOT_CONFIG: configs/arganil_grid.json
+          BURNED_RASTER_PILOT_AS_OF: configs/arganil_dates.json
+        run: |
+          set -e
+          python detect_burnt_areas.py
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          import rasterio
+          p=Path('raster_pilot/2025_08_25')
+          m=json.loads((p/'manifest.json').read_text(encoding='utf-8'))
+          for n,d in m['products'].items():
+              f=p/n
+              assert f.stat().st_size==d['bytes']
+              assert hashlib.sha256(f.read_bytes()).hexdigest()==d['sha256']
+          with rasterio.open(p/'detections.tif') as ds:
+              assert ds.crs.to_epsg()==3763 and ds.res==(20,20) and ds.shape==(512,512) and ds.nodata==255
+              assert int((ds.read(1)==1).sum())==m['pixels']['detected']
+          with rasterio.open(p/'severity_dnbr.tif') as ds:
+              assert ds.crs.to_epsg()==3763 and ds.dtypes[0]=='float32'
+          f=json.loads((p/'detections.geojson').read_text(encoding='utf-8'))['features']
+          assert len(f)==m['candidate_polygon_count']
+          assert sum(x['properties']['pixels'] for x in f)==m['pixels']['detected']
+          assert not Path('outputs').exists()
+          print(json.dumps({k:m[k] for k in ('status','pixels','candidate_polygon_count','pre_image_count','post_image_count')},sort_keys=True))
+          PY
