@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Install existing client dependencies
-        run: python3 -m pip --disable-pip-version-check install --quiet google-auth==2.40.3 requests==2.32.5 earthengine-api==1.7.46 numpy Pillow
+        run: python3 -m pip --disable-pip-version-check install --quiet earthengine-api==1.7.46 'numpy>=2,<3' 'requests>=2.32,<3' 'Pillow>=11,<13'
       - name: Check authentication and anonymous result flags
         env:
           GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
