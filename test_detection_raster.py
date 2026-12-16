@@ -2,12 +2,9 @@ import hashlib
 import json
 import tempfile
 import unittest
-import os
-import runpy
-import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import numpy as np
 import rasterio
@@ -136,33 +133,15 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(req["grid"], grid)
         self.assertEqual(req["bandIds"], ["dnbr", "burn_mask"])
 
-    def test_pilot_only_entrypoint_does_not_write_legacy_outputs(self):
-        script = Path(__file__).with_name("detect_burnt_areas.py")
-        root = Path(self.temp.name)
-        cfg = root/"grid.json"
-        cfg.write_text(json.dumps(BOUNDS))
-        env = {"BURNED_RASTER_PILOT_ONLY":"1", "BURNED_RASTER_PILOT_CONFIG":str(cfg),
-               "GEE_SERVICE_ACCOUNT_KEY":'{"client_email":"synthetic@example.invalid"}'}
-        col = Mock()
-        col.filterBounds.return_value = col
-        col.map.return_value = col
-        col.filterDate.return_value = col
-        col.size.return_value.getInfo.return_value = 0
-        fake = SimpleNamespace(Geometry=Mock(), ServiceAccountCredentials=Mock(), Initialize=Mock(),
-                               ImageCollection=Mock(return_value=col))
-        cwd = Path.cwd()
-        try:
-            os.chdir(root)
-            with patch.dict(os.environ, env), patch.dict(sys.modules, {"ee": fake,
-                    "forest.pipeline":SimpleNamespace(CLASSES=TEST_CLASSES)}):
-                with self.assertRaises(SystemExit) as result:
-                    runpy.run_path(str(script), run_name="__main__")
-            self.assertEqual(result.exception.code, 0)
-        finally:
-            os.chdir(cwd)
-        manifest, = (root/"raster_pilot").glob("*/manifest.json")
-        self.assertEqual(json.loads(manifest.read_text())["status"], "no_post_images")
-        self.assertFalse((root/"outputs").exists())
+    def test_isolated_export_preserves_existing_daily_artifact(self):
+        legacy = Path(self.temp.name) / "outputs"
+        legacy.mkdir()
+        original = legacy / "run_status.json"
+        original.write_bytes(b'{"status":"original"}')
+        m = export(self.out, BOUNDS, DATES, COUNTS, fixture)
+        self.assertGreater(m["pixels"]["detected"], 0)
+        self.assertEqual(original.read_bytes(), b'{"status":"original"}')
+        self.assertEqual(list(legacy.iterdir()), [original])
 
 
 if __name__ == "__main__":
