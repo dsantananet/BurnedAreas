@@ -42,13 +42,14 @@ jobs:
               assert f.stat().st_size==d['bytes']
               assert hashlib.sha256(f.read_bytes()).hexdigest()==d['sha256']
           with rasterio.open(p/'detections.tif') as ds:
-              assert ds.crs.to_epsg()==3763 and ds.res==(20,20) and ds.shape==(512,512) and ds.nodata==255
+              assert ds.crs.to_epsg()==3763 and ds.res==(20,20) and ds.shape==(256,256) and ds.nodata==255
               assert int((ds.read(1)==1).sum())==m['pixels']['detected']
           with rasterio.open(p/'severity_dnbr.tif') as ds:
               assert ds.crs.to_epsg()==3763 and ds.dtypes[0]=='float32'
           f=json.loads((p/'detections.geojson').read_text(encoding='utf-8'))['features']
           assert len(f)==m['candidate_polygon_count']
           assert sum(x['properties']['pixels'] for x in f)==m['pixels']['detected']
+          assert m['pixels']['valid'] > 0 and m['pixels']['detected'] > 0 and len(f) > 0, 'QA needs real detections, not NoData'
           assert not Path('outputs').exists()
           print(json.dumps({k:m[k] for k in ('status','pixels','candidate_polygon_count','pre_image_count','post_image_count')},sort_keys=True))
           PY
