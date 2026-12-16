@@ -1,0 +1,116 @@
+name: Burned Areas raster candidate stage
+
+on:
+  workflow_run:
+    workflows: ['Perímetros e severidade diários via GEE']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: ID of successful main branch daily Burned Areas workflow
+        type: string
+        required: true
+      batch_index:
+        description: Zero-based queue page (four tiles maximum)
+        type: number
+        default: 0
+      plan_only:
+        description: Validate and plan only; never use Earth Engine or Drive
+        type: boolean
+        default: true
+      storage_target:
+        description: Explicit private storage; default none
+        type: choice
+        options: [none, private-drive]
+        default: none
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: burned-areas-raster-stage
+  cancel-in-progress: false
+
+jobs:
+  raster-pilot:
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.BURNED_RASTER_AUTO_PLAN == 'true' && github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+      BATCH_INDEX: ${{ github.event_name == 'workflow_run' && '0' || inputs.batch_index }}
+      PLAN_ONLY: ${{ github.event_name == 'workflow_run' || inputs.plan_only }}
+      TARGET: ${{ inputs.storage_target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned dependencies
+        run: python -m pip install -r seasonal/requirements.txt -r requirements-raster-pilot.txt
+      - name: Verify offline behavior
+        run: python -m unittest -v test_detection_raster.py test_raster_queue.py
+      - name: Verify source run is successful daily production
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$BATCH_INDEX" =~ ^[0-9]{1,6}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" '
+              .path == ".github/workflows/daily_burned_areas.yml" and
+              .head_branch == "main" and .head_repository.full_name == $repo and
+              .status == "completed" and .conclusion == "success" and
+              (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: burned-areas-${{ env.SOURCE_RUN_ID }}
+          path: raster_source
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Plan without accessing credentials
+        if: ${{ github.event_name == 'workflow_run' || inputs.plan_only }}
+        run: |
+          python -m forest.raster_queue --source-run-id "$SOURCE_RUN_ID" --daily-artifact raster_source --output raster_stage --plan-only
+      - name: Replay one bounded batch on Earth Engine
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.plan_only }}
+        id: raster
+        env:
+          GEE_SERVICE_ACCOUNT_KEY: ${{ secrets.GEE_SERVICE_ACCOUNT_KEY }}
+        run: |
+          python -m forest.raster_queue --source-run-id "$SOURCE_RUN_ID" --daily-artifact raster_source --output raster_stage --batch-index "$BATCH_INDEX"
+      - name: Store verified batch in approved private Drive folder
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.plan_only && inputs.storage_target == 'private-drive' && steps.raster.outcome == 'success' }}
+        env:
+          DRIVE_ROOT: ${{ vars.BURNED_RASTER_DRIVE_FOLDER_ID }}
+          RAW_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+          DRIVE_CLIENT: ${{ secrets.RCLONE_DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_DRIVE_CLIENT_SECRET }}
+        run: bash scripts/raster_stage_drive.sh
+      - name: Summarise queue coverage and retry state
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as s:
+              s.write("## Raster candidate stage\n\n")
+              plan = Path("raster_stage/plan.json")
+              batch = Path("raster_stage/batch.json")
+              if not plan.is_file():
+                  s.write("No validated source plan; no tile storage authorised.\n")
+              else:
+                  work = json.loads(plan.read_text())
+                  n = len(work["tiles"])
+                  s.write(f"Source run: {work['source_run_id']}; candidate tiles planned: {n}.\n\n")
+                  s.write("This is not a nationwide coverage or no-fire confirmation.\n\n")
+                  if batch.exists():
+                      j = json.loads(batch.read_text())
+                      s.write(f"State: {j['state']}; selected {j['selected_tile_count']}/{n}; unselected {j['unselected_tile_count']}.\n\n")
+                      s.write("Other batch indices: " + ", ".join(map(str,j["other_batch_indices"])) + "\n\n")
+                      s.write("This batch: " + ", ".join(f"{r['tile_id']}: {r['state']}" for r in j["results"]) + "\n")
+          PY
