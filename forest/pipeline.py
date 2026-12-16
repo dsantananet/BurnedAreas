@@ -97,13 +97,62 @@ def composite(ee, geometry, start, end):
 
 
 def download_png(image, geometry, path, vis):
-    import requests
-    url = image.getThumbURL({**vis, 'region': geometry, 'dimensions': 1000, 'format': 'png', 'crs': 'EPSG:4326'})
-    result = requests.get(url, timeout=180)
-    result.raise_for_status()
-    if not result.content.startswith(b'\x89PNG'):
-        raise ValueError('GEE did not return a PNG')
-    path.write_bytes(result.content)
+    """Render a bounded preview with computePixels, preserving masked alpha."""
+    import math
+    import os
+    import tempfile
+    import ee
+    import numpy as np
+    from PIL import Image
+
+    proj = ee.Projection('EPSG:4326')
+    rings = geometry.bounds(1, proj).coordinates().getInfo()
+    xs, ys = zip(*rings[0])
+    west, east = min(xs), max(xs)
+    south, north = min(ys), max(ys)
+    dx, dy = east-west, north-south
+    if (not all(math.isfinite(x) for x in (west, east, south, north))
+            or not (-180 <= west < east <= 180 and -90 <= south < north <= 90)
+            or dx > 180):
+        raise ValueError('Invalid WGS84 preview bounds')
+    longest = max(dx, dy)
+    width = max(1, min(1000, round(1000*dx/longest)))
+    height = max(1, min(1000, round(1000*dy/longest)))
+    image = image.clip(geometry)
+    alpha = image.select(0).mask().gt(0).multiply(255).toUint8().rename('a')
+    preview = image.visualize(**vis).rename('r', 'g', 'b').addBands(alpha).unmask(0, False).toUint8()
+    rgba = ('r', 'g', 'b', 'a')
+    array = ee.data.computePixels({
+        'expression': preview,
+        'fileFormat': 'NUMPY_NDARRAY',
+        'bandIds': list(rgba),
+        'grid': {
+            'crsCode': 'EPSG:4326',
+            'dimensions': {'width': width, 'height': height},
+            'affineTransform': {'scaleX': dx/width, 'scaleY': -dy/height,
+                                'shearX': 0, 'shearY': 0,
+                                'translateX': west, 'translateY': north},
+        },
+    })
+    if (not isinstance(array, np.ndarray) or array.shape != (height, width)
+            or array.dtype.names != rgba
+            or any(array.dtype[k] != np.dtype('uint8') for k in rgba)):
+        raise ValueError('Invalid Earth Engine preview grid or bands')
+    pixels = np.stack([array[k] for k in rgba], axis=-1)
+    target = Path(path)
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix='.png', delete=False) as tmp:
+            name = tmp.name
+            Image.fromarray(pixels).save(tmp, format='PNG')
+        with Image.open(name) as check:
+            if check.format != 'PNG' or check.size != (width, height) or check.mode != 'RGBA':
+                raise ValueError('Invalid preview PNG')
+            check.verify()
+        os.replace(name, target)
+    finally:
+        if name is not None:
+            Path(name).unlink(missing_ok=True)
 
 
 def plot_bars(values, labels, colors, path, title, unit):
