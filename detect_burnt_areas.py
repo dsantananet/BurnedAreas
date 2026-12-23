@@ -4,6 +4,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 import ee
 from forest.pipeline import CLASSES
+from forest.feature_pages import fetch_feature_collection
 
 # ---------------------------------------------------------------------------
 # AUTENTICAÇÃO NO GOOGLE EARTH ENGINE
@@ -95,9 +96,10 @@ else:
         if hi is not None:
             mask = mask.And(dnbr.lt(hi))
         layers = layers.addBands(area.updateMask(mask).rename(f'class_{index}_ha'))
-    geojson_data = layers.reduceRegions(
+    candidates = layers.reduceRegions(
         collection=statistics, reducer=ee.Reducer.sum(), scale=20,
-        crs='EPSG:4326', tileScale=4, maxPixelsPerRegion=1e9).getInfo()
+        crs='EPSG:4326', tileScale=4, maxPixelsPerRegion=1e9)
+    geojson_data = fetch_feature_collection(candidates, ee.Filter.gt)
     if len(geojson_data.get('features', [])) == 0:
         status = 'no_polygons'
         print("Processamento concluído: não foram detetados polígonos de área ardida.")
