@@ -1,0 +1,203 @@
+{
+  "generated_at": "2027-01-02T18:44:27.306723+00:00",
+  "as_of": "2027-01-02",
+  "method": "forest-v1-scl-20m-20261025",
+  "national": {
+    "source": "COPERNICUS/S2_SR_HARMONIZED",
+    "boundary": "Continente: USDOS/LSIB_SIMPLE/2017; ilhas: USDOS/LSIB/2017 detalhado, recortado por região oceânica",
+    "generated_at": "2027-01-02T18:40:35.783574+00:00",
+    "requested_end_exclusive": "2027-01-02",
+    "scale_m": 250,
+    "crs": "EPSG:3035",
+    "regions": [
+      {
+        "id": "continente",
+        "period_start": "2026-12-03",
+        "period_end_exclusive": "2027-01-02",
+        "scenes": {
+          "count": 435,
+          "first": 1796296786280,
+          "last": 1798803645322
+        },
+        "status": "processed",
+        "indices": {
+          "ndvi": {
+            "statistics": {
+              "ndvi_mean": 0.5808190115756364,
+              "ndvi_p10": 0.3516690321777578,
+              "ndvi_p50": 0.601584758608274,
+              "ndvi_p90": 0.7889645669752304
+            },
+            "valid_area_ha": 8751602.81862745,
+            "valid_fraction": 0.9855334944158236,
+            "map": "ndvi-continente.png",
+            "change": {
+              "delta_count": 1402736,
+              "delta_mean": 0.07027505140996217
+            },
+            "unit": "índice adimensional"
+          },
+          "ndmi": {
+            "statistics": {
+              "ndmi_mean": 0.08946622917817115,
+              "ndmi_p10": -0.08979319513425937,
+              "ndmi_p50": 0.0663933541988768,
+              "ndmi_p90": 0.308579722269682
+            },
+            "valid_area_ha": 8751634.068627452,
+            "valid_fraction": 0.9855370135336744,
+            "map": "ndmi-continente.png",
+            "change": {
+              "delta_count": 1402792,
+              "delta_mean": 0.05205071980513863
+            },
+            "unit": "índice adimensional"
+          }
+        },
+        "previous_scenes": {
+          "count": 423,
+          "first": 1793704788512,
+          "last": 1796211646011
+        }
+      },
+      {
+        "id": "madeira",
+        "period_start": "2026-12-03",
+        "period_end_exclusive": "2027-01-02",
+        "scenes": {
+          "count": 47,
+          "first": 1796299344484,
+          "last": 1798804360725
+        },
+        "status": "processed",
+        "indices": {
+          "ndvi": {
+            "statistics": {
+              "ndvi_mean": 0.7246006082369033,
+              "ndvi_p10": 0.4801091637932245,
+              "ndvi_p50": 0.7539284632093957,
+              "ndvi_p90": 0.9256444790476853
+            },
+            "valid_area_ha": 76476.74019607843,
+            "valid_fraction": 0.9468990186120484,
+            "map": "ndvi-madeira.png",
+            "change": {
+              "delta_count": 10624,
+              "delta_mean": 0.10486167845291615
+            },
+            "unit": "índice adimensional"
+          },
+          "ndmi": {
+            "statistics": {
+              "ndmi_mean": 0.2722187175863667,
+              "ndmi_p10": 0.058469140507813926,
+              "ndmi_p50": 0.28542613989182564,
+              "ndmi_p90": 0.4647973750281421
+            },
+            "valid_area_ha": 76476.74019607843,
+            "valid_fraction": 0.9468990186120484,
+            "map": "ndmi-madeira.png",
+            "change": {
+              "delta_count": 10624,
+              "delta_mean": 0.037601785077825425
+            },
+            "unit": "índice adimensional"
+          }
+        },
+        "previous_scenes": {
+          "count": 45,
+          "first": 1793707341632,
+          "last": 1796212367538
+        }
+      },
+      {
+        "id": "acores",
+        "period_start": "2026-12-03",
+        "period_end_exclusive": "2027-01-02",
+        "scenes": {
+          "count": 145,
+          "first": 1796302262631,
+          "last": 1798806704849
+        },
+        "status": "processed",
+        "indices": {
+          "ndvi": {
+            "statistics": {
+              "ndvi_mean": 0.720561011426172,
+              "ndvi_p10": 0.44521663428872077,
+              "ndvi_p50": 0.7735426336634175,
+              "ndvi_p90": 0.897986936916181
+            },
+            "valid_area_ha": 186905.93137254906,
+            "valid_fraction": 0.7809677563722398,
+            "map": "ndvi-acores.png",
+            "change": {
+              "delta_count": 27527,
+              "delta_mean": -0.027200719247992368
+            },
+            "unit": "índice adimensional"
+          },
+          "ndmi": {
+            "statistics": {
+              "ndmi_mean": 0.35523618552068337,
+              "ndmi_p10": 0.21497940042390448,
+              "ndmi_p50": 0.36320114963136757,
+              "ndmi_p90": 0.49619564226990726
+            },
+            "valid_area_ha": 186912.18137254906,
+            "valid_fraction": 0.7809938713726653,
+            "map": "ndmi-acores.png",
+            "change": {
+              "delta_count": 27527,
+              "delta_mean": 0.02133032104013824
+            },
+            "unit": "índice adimensional"
+          }
+        },
+        "previous_scenes": {
+          "count": 140,
+          "first": 1793710260506,
+          "last": 1796214702890
+        }
+      }
+    ],
+    "status": "processed",
+    "interpretation": "NDVI descreve verdura relativa; NDMI é um índice espectral de humidade, não humidade medida do combustível. Médias sobre píxeis válidos em grelha de 250 m; sem inferir áreas sem observação. Janelas de 30 dias; a diferença para a janela anterior não é anomalia sazonal."
+  },
+  "discovery": {
+    "status": "no_source_images",
+    "year": 2027
+  },
+  "events_count": 721,
+  "events_attempted": 0,
+  "queue_remaining": 8,
+  "errors": [],
+  "status": "processed",
+  "shard": 0,
+  "shards": 8,
+  "scheduled_shards": [],
+  "services": {
+    "status": "available",
+    "message": "718 perímetros; 718 análises de severidade disponíveis.",
+    "perimeters": {
+      "file": "perimeters.geojson",
+      "count": 718
+    },
+    "severity": {
+      "file": "severity.geojson",
+      "count": 718,
+      "pending": 0
+    },
+    "source": {
+      "status": "no_source_images",
+      "year": 2027
+    },
+    "interpretation": "Perímetros espectrais, não oficiais; severidade dNBR exploratória, sem validação de campo."
+  },
+  "severity_note": "dNBR pré menos pós; classes exploratórias, não validadas no terreno. Alteração espectral não é intensidade de fogo.",
+  "sources": [
+    "https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED",
+    "https://burnseverity.cr.usgs.gov/glossary"
+  ],
+  "source_run_id": "53340769999"
+}
